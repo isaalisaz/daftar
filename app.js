@@ -21,7 +21,7 @@ const owner = () => role.who === 'owner';
 let balAt = '', per = 'today', from = '', to = '', stockF = 'all', debtK = 'c';
 
 function persist() {
-  if (demo) return;
+  if (demo) { LS.set('demo', [...map.values()]); return; }
   if (!H) {
     const l = [...map.values()].filter(o => !saved.has(o.id)); if (!l.length) return; l.forEach(o => saved.add(o.id));
     Plat.local.put(l).then(() => navigator.storage?.persist?.()).catch(() => { l.forEach(o => saved.delete(o.id)); toast('انتبه: ما انحفظت على الجهاز. فضّي مساحة ونزّل نسخة احتياطية'); });
@@ -40,22 +40,22 @@ function add(k, o) {
   const op = { id: uid(), k, t: Math.max(Date.now(), Math.min(S.lastT + 1, Date.now() + 6e4)), by: owner() ? 'صاحب المتجر' : role.name, ...o };
   if (S.apply(op)) map.set(op.id, op);
   else { const next = D.replay([...map.values(), op]); if (next.skipped.some(x => x.o.id === op.id)) { S = D.replay([...map.values()]); toast('ما قدرنا نسجل العملية. راجع البيانات'); return null; } map.set(op.id, op); S = next; }
-  if (!demo) { if (H) pending.add(op.id); if (!bulk) { persist(); H ? flush() : soon(); } }
+  if (demo) { if (!bulk) persist(); } else { if (H) pending.add(op.id); if (!bulk) { persist(); H ? flush() : soon(); } }
   return op;
 }
 
 /* ---------- Google Drive صاحب المحل (النسخة المركّبة) ---------- */
 let soonT, dBusy = false;
-const soon = () => { clearTimeout(soonT); if (drv.on && Plat.drive.live()) soonT = setTimeout(() => driveSync(true), 60000); status(); };
+const soon = () => { clearTimeout(soonT); if (drv.on && (Plat.native || Plat.drive.live())) soonT = setTimeout(() => driveSync(true), 60000); status(); };
 function mergeOps(l) { const t = demo ? real : map; let n = 0; for (const o of l) if (o && typeof o.id === 'string' && !t.has(o.id)) { t.set(o.id, o); n++; } if (n && !demo) { scrub(); S = D.replay([...map.values()]); persist(); } return n; }
 // بعد حذف بيانات زبون: نمسح اسمه ورقمه من العمليات القديمة نفسها
 function scrub() { const g = new Set([...map.values()].filter(o => o.k === 'forget').map(o => o.party)); if (g.size) for (const o of map.values()) if (o.k === 'party' && g.has(o.v?.id) && (o.v.name !== 'اسم محذوف' || o.v.phone)) { map.set(o.id, { ...o, v: { ...o.v, name: 'اسم محذوف', phone: '' } }); saved.delete(o.id); } }
 async function driveSync(quiet) {
   if (dBusy || demo || !S.cfg.sid) return false; dBusy = true; status();
-  try { const n = await Plat.drive.sync({ sid: S.cfg.sid, name: S.cfg.name, device: code, merge: mergeOps, get: () => [...map.values()] }); drv = { on: true, last: Date.now(), n }; LS.set('drive', drv); if (!quiet) toast('انحفظت نسخة بـ Google Drive'); return true; }
+  try { if (!await Plat.drive.quiet()) throw Error('expired'); const n = await Plat.drive.sync({ sid: S.cfg.sid, name: S.cfg.name, device: code, merge: mergeOps, get: () => [...map.values()] }); drv = { on: true, last: Date.now(), n }; LS.set('drive', drv); if (!quiet) toast('انحفظت نسخة بـ Google Drive'); return true; }
   catch (e) { if (!quiet) toast(driveErr(e)); return false; } finally { dBusy = false; status(); if (!dlg.open && !m.contains(document.activeElement)) draw(); }
 }
-const driveErr = e => ({ offline: 'ما في نت، أو Google مو متاح من شبكتك. بياناتك محفوظة على الجهاز', denied: 'لازم توافق على صلاحية ملفات التطبيق', closed: 'تسكّرت نافذة Google قبل ما يكمل الربط', expired: 'خلصت الجلسة. اضغط مرة ثانية', full: 'مساحة Google Drive ممتلئة' })[e.message] || 'ما اكتمل النسخ. بياناتك محفوظة على الجهاز، جرّب بعد شوي';
+const driveErr = e => ({ offline: 'ما في نت، أو Google مو متاح من شبكتك. بياناتك محفوظة على الجهاز', denied: 'لازم توافق على صلاحية ملفات التطبيق', closed: 'تسكّرت نافذة Google قبل ما يكمل الربط', expired: 'خلصت الجلسة. اضغط مرة ثانية', full: 'مساحة Google Drive ممتلئة', setup: 'ربط Google لسا مو مجهّز للتطبيق. لازم يتسجّل بـ Google Cloud' })[e.message] || (/^google/.test(e.message) ? 'Google ما قبل الربط (' + e.message + ')' : '') || 'ما اكتمل النسخ. بياناتك محفوظة على الجهاز، جرّب بعد شوي';
 const lastBackup = () => Math.max(drv.last, fileAt), stale = () => !demo && !H && S.list.length > 8 && Date.now() - lastBackup() > (drv.on ? 1 : 3) * 864e5;
 
 /* ---------- المزامنة: كل جهاز يكتب بصفحاته الخاصة فقط، ومعرّف العملية يمنع التكرار ---------- */
@@ -139,7 +139,7 @@ const V = {
   home() {
     const r = D.profit(S, day(), 9e15), a = S.acc, low = prods().filter(p => p.min && p.qty <= p.min * 1000), late = people('c').filter(p => p.limit && p.bal > p.limit), o = owner();
     const steps = [[prods().length > 0, 'ضيف أول منتج', 'prod', ''], [S.list.some(x => x.k === 'debt') || S.list.length > 40, 'انقل الديون القديمة من الدفتر الورقي', 'old', 'c'], [S.list.some(x => x.k === 'sale'), 'جرّب أول بيعة', 'go', 'sell'], ...(H ? [] : [[!!lastBackup(), 'فعّل النسخة الاحتياطية', 'go', 'safe']])], left = steps.filter(x => !x[0]);
-    return `<button class="huge" data-a="go" data-x="sell"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC.sell}"/></svg>بيع</button>
+    return `${demo ? `<div class="note" style="margin:0 0 14px"><b>هاي تجربة بأرقام وهمية.</b> بتضل محفوظة لحتى تطلع منها.<div class="sp"></div>${btn('enddemo', 'خلصت التجربة، افتح محلي', 'w')}</div>` : ''}<button class="huge" data-a="go" data-x="sell"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC.sell}"/></svg>بيع</button>
     <div class="tiles">${(o ? [['go', 'buy', 'وصلت بضاعة', IC.stock], ['go', 'debts', 'الديون', IC.debts], ['exp', '', 'مصروف', IC.cash]] : [['pay', 'c', 'قبض دين', IC.debts], ['go', 'stock', 'الأسعار', IC.stock], can('exp') ? ['exp', '', 'مصروف', IC.cash] : ['shift', '', 'إغلاق الوردية', IC.cash]]).map(([a, x, t, i]) => `<button data-a="${a}" data-x="${x}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${i}"/></svg>${t}</button>`).join('')}</div>
     ${o && left.length && !demo ? `<h3 class="sec">${left.length === steps.length ? 'ابدأ من هون' : 'باقي خطوات'}</h3><div class="led" style="margin-top:8px">${left.map(x => li(x[1], '', '‹', x[2], x[3])).join('')}</div>` : ''}
     ${o && stale() && (lastBackup() || demo) ? `<div class="note"><b>آخر نسخة احتياطية: ${lastBackup() ? when(lastBackup()) : 'ما في'}</b><div class="sp"></div>${btn(drv.on ? 'driveNow' : 'go', drv.on ? 'احفظ نسخة هلق' : 'احمِ بياناتك', 'p w', 'safe')}</div>` : ''}
@@ -173,7 +173,7 @@ const V = {
     const o = owner();
     const L = l => `<div class="led">${l.map(([k, t, s]) => li(t, s, '‹', 'go', k)).join('')}</div>`;
     if (!o) return L([['inv', 'فواتيري', ''], ['help', 'كيف بستعمله؟', '']]) + `<div class="sp"></div>${can('count') ? btn('go', 'جرد البضاعة', 'w', 'count') + '<div class="sp"></div>' : ''}${btn('role', 'تبديل المستخدم', 'p w')}`;
-    return L([['cash', 'الصندوق', 'المصاري الداخلة والطالعة'], ['profit', 'الأرباح', 'ربحت ولا خسرت'], ['inv', 'الفواتير', 'مشاركة، إرجاع، إلغاء'], ['reports', 'شو أكتر شي بينباع؟', 'الأصناف والأرباح والعمال'], ['safe', 'حماية البيانات', 'النسخة الاحتياطية و Google Drive'], ['set', 'الإعدادات', ''], ['help', 'كيف بستعمله؟', '']]) + `<details class="sec"><summary>أدوات إضافية</summary>${L([['rate', 'الدولار والأسعار', 'اقتراح أسعار جديدة'], ['workers', 'العمال', 'رمز وصلاحيات لكل عامل'], ['balance', 'شو بيملك المحل', ''], ['log', 'سجل النشاط', 'مين عمل شو وإيمتى']])}</details>` + (demo ? `<div class="note">هاي بيانات تجريبية وما بتنحفظ.<div class="sp"></div>${btn('enddemo', 'خروج من التجربة', 'p')}</div>` : pin ? `<div class="sp"></div>${btn('lock', 'قفل: وضع البيع فقط', 'w')}` : '');
+    return L([['cash', 'الصندوق', 'المصاري الداخلة والطالعة'], ['profit', 'الأرباح', 'ربحت ولا خسرت'], ['inv', 'الفواتير', 'مشاركة، إرجاع، إلغاء'], ['reports', 'شو أكتر شي بينباع؟', 'الأصناف والأرباح والعمال'], ['safe', 'حماية البيانات', 'النسخة الاحتياطية و Google Drive'], ['set', 'الإعدادات', ''], ['help', 'كيف بستعمله؟', '']]) + `<details class="sec"><summary>أدوات إضافية</summary>${L([['rate', 'الدولار والأسعار', 'اقتراح أسعار جديدة'], ['workers', 'العمال', 'رمز وصلاحيات لكل عامل'], ['balance', 'شو بيملك المحل', ''], ['log', 'سجل النشاط', 'مين عمل شو وإيمتى']])}</details>` + (demo ? `<div class="note">هاي بيانات تجريبية، والخروج منها بيمسحها.<div class="sp"></div>${btn('enddemo', 'خروج من التجربة', 'p')}</div>` : pin ? `<div class="sp"></div>${btn('lock', 'قفل: وضع البيع فقط', 'w')}` : '');
   },
   buy() {
     const sub = buy.lines.reduce((a, l) => a + l.c, 0), past = Object.values(S.buys).sort((a, b) => b.t - a.t).slice(0, 30);
@@ -194,7 +194,7 @@ const V = {
     const [a, b] = range(), r = D.profit(S, a, b), cats = Object.entries(r.cats).filter(c => c[1]).sort((x, y) => y[1] - x[1]);
     return back('الأرباح والخسائر') + seg('per', [['today', 'اليوم'], ['yest', 'أمس'], ['week', '7 أيام'], ['month', 'الشهر'], ['year', 'السنة'], ['custom', 'فترة']], per) + (per === 'custom' ? `<div class="two">${fld('pfrom', 'من', from, 'type="date"')}${fld('pto', 'إلى', to, 'type="date"')}</div>` : '') +
       `<div class="big" style="margin:14px 0"><div><span>${r.profit < 0 ? 'صافي الخسارة' : 'صافي الربح'}</span><b>${txt(Math.abs(r.profit))}</b></div><div><span>صافي المبيعات</span><b>${txt(r.net)}</b></div></div>
-      <div class="led">${li('إجمالي المبيعات', '', M(r.sales))}${li('الخصومات', '', M(-r.disc || 0))}${li('المرتجعات', '', M(-r.returns || 0))}${li('تكلفة البضاعة يلي انباعت', '', M(-r.cogs || 0))}<div class="t"><strong class="g">مجمل الربح</strong><strong>${M(r.gross)}</strong></div>${cats.map(c => li(c[0], 'مصروف', M(-c[1]))).join('')}${li('تالف وفروقات جرد', '', M(-r.shrink || 0))}${li('فروقات الصندوق', '', M(-r.cashdiff || 0))}<div class="t"><strong class="g">صافي الربح</strong><strong>${M(r.profit)}</strong></div></div><div class="sp"></div>${btn('csv', 'تنزيل ملف مبيعات الفترة لـ Excel')}`;
+      <div class="led">${li('إجمالي المبيعات', '', M(r.sales))}${li('الخصومات', '', M(-r.disc || 0))}${li('المرتجعات', '', M(-r.returns || 0))}${li('تكلفة البضاعة يلي انباعت', '', M(-r.cogs || 0))}<div class="t"><strong class="g">مجمل الربح</strong><strong>${M(r.gross)}</strong></div>${cats.map(c => li(c[0], 'مصروف', M(-c[1]))).join('')}${li('تالف وفروقات جرد', '', M(-r.shrink || 0))}${li('فروقات الصندوق', '', M(-r.cashdiff || 0))}<div class="t"><strong class="g">صافي الربح</strong><strong>${M(r.profit)}</strong></div></div><div class="sp"></div>${btn('xlsx', 'تنزيل تقرير Excel للفترة', 'w')}`;
   },
   balance() {
     const b = D.balance(balAt && balAt < iso(Date.now()) ? D.replay([...map.values()].filter(o => iso(o.t) <= balAt)) : S);
@@ -238,7 +238,7 @@ const V = {
   safe() {
     const d = Plat.drive;
     return back('حماية البيانات') + `<div class="big" style="grid-template-columns:1fr"><div><span>آخر نسخة احتياطية</span><b style="font-size:26px">${lastBackup() ? when(lastBackup()) : 'لسا ما في'}</b></div></div>
-    ${H ? '<div class="note">هاي نسخة التجربة وبياناتها محفوظة بحساب Claude تبعك. ربط Google Drive بيشتغل بالنسخة المركّبة على الجهاز.</div>' : `<h3 class="sec">Google Drive</h3><p class="soft">النسخة بتروح لحسابك إنت، بمجلد «دفتر - نسخة احتياطية». ما حدا غيرك بيشوفها.</p><div class="sp"></div>${!d.cid() ? '<div class="note">الربط لسا مو مجهّز: لازم مزوّد التطبيق يحط رقم Google بملف config.js.</div>' : drv.on ? btn('driveNow', 'احفظ نسخة هلق', 'p w') + `<div style="height:10px"></div>` + btn('driveOff', 'إلغاء الربط', 'w') : btn('driveNow', 'ربط حساب Google', 'p w')}`}
+    ${H ? '<div class="note">هاي نسخة التجربة وبياناتها محفوظة بحساب Claude تبعك. ربط Google Drive بيشتغل بالنسخة المركّبة على الجهاز.</div>' : `<h3 class="sec">Google Drive</h3><p class="soft">${Plat.native ? 'بعد الربط بتنحفظ نسخة لحالها كل ما اشتغلت وفي نت. ' : ''}النسخة بتروح لحسابك إنت، بمجلد «دفتر - نسخة احتياطية». ما حدا غيرك بيشوفها.</p><div class="sp"></div>${!d.cid() ? '<div class="note">الربط لسا مو مجهّز: لازم مزوّد التطبيق يحط رقم Google بملف config.js.</div>' : drv.on ? btn('driveNow', 'احفظ نسخة هلق', 'p w') + `<div style="height:10px"></div>` + btn('driveOff', 'إلغاء الربط', 'w') : btn('driveNow', 'ربط حساب Google', 'p w')}`}
     <h3 class="sec">نسخة ملف</h3><p class="soft">احفظها على فلاشة أو كمبيوتر ثاني. الملف فيه كل حسابات المحل، فلا تبعته لحدا.</p><div class="row wrap" style="margin-top:10px">${btn('backup', 'تنزيل نسخة')}${btn('restore', 'استعادة نسخة')}</div>
     <h3 class="sec">انتبه لثلاث شغلات</h3><div class="led" style="margin-top:8px">${li('حط قفل على الجوال نفسه', 'الرمز بيخفي الحسابات، وقفل الجوال بيحميها', '')}${li('لا تعطي كلمة سر Google لحدا', 'ولا لمزوّد التطبيق', '')}${li('بدون نسخة ما في رجعة', 'إذا ضاع الجهاز، ما حدا بيقدر يرجع البيانات', '')}</div>`;
   },
@@ -326,13 +326,13 @@ const sheets = {
   inv(id) {
     const s = S.sales[id], v = S.voided[id], t = invText(s);
     return ['فاتورة ' + s.no, `<p class="soft">${when(s.t)} · ${esc(s.by)}${s.party ? ' · ' + esc(S.parties[s.party]?.name) : ''}</p>${v ? `<p class="red">ملغاة: ${esc(v.why)}</p>` : ''}<div class="led" style="margin-top:10px">${s.lines.map(l => li(S.products[l.pid]?.name, `${l.n} ${esc(l.un)} × ${txt(l.price)}${l.rq ? ` · رجع ${Q(l.rq)}` : ''}`, M(l.a))).join('')}${s.disc ? li('خصم', '', M(-s.disc)) : ''}<div class="t"><strong class="g">الإجمالي</strong><strong>${M(s.net)}</strong></div>${li('المدفوع', s.bank ? 'منها شام كاش ' + txt(s.bank) : '', M(s.paid))}${s.net > s.paid ? li('الباقي دين', '', M(s.net - s.paid)) : ''}</div>
-    <div class="row wrap" style="margin-top:14px"><a class="b p" style="text-align:center;text-decoration:none" href="https://wa.me/${wa(S.parties[s.party]?.phone)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">واتساب</a>${btn('copy', 'نسخ', '', id)}${H ? '' : btn('print', 'طباعة', '', id)}</div>${!v && can('ret') ? `<div class="row wrap" style="margin-top:10px">${s.returned < s.net || s.lines.some(l => l.rq < l.q) ? btn('ret', 'إرجاع بضاعة', '', id) : ''}${owner() && !s.lines.some(l => l.rq) ? btn('voidS', 'إلغاء الفاتورة', 'd', id) : ''}</div>` : ''}`];
+    <div class="sp"></div>${btn('sendInv', 'إرسال الفاتورة', 'p w', id)}<div class="row wrap" style="margin-top:10px"><a class="b" style="text-align:center;text-decoration:none" href="https://wa.me/${wa(S.parties[s.party]?.phone)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">واتساب نص</a>${H ? btn('copy', 'نسخ', '', id) : btn('print', 'طباعة أو PDF', '', id)}</div>${!v && can('ret') ? `<div class="row wrap" style="margin-top:10px">${s.returned < s.net || s.lines.some(l => l.rq < l.q) ? btn('ret', 'إرجاع بضاعة', '', id) : ''}${owner() && !s.lines.some(l => l.rq) ? btn('voidS', 'إلغاء الفاتورة', 'd', id) : ''}</div>` : ''}`];
   },
   ret(id) { const s = S.sales[id]; return ['إرجاع من فاتورة ' + s.no, `${s.lines.map((l, i) => fld('rq' + i, `${esc(S.products[l.pid]?.name)} — الباقي ${Q(l.q - l.rq)} ${esc(S.products[l.pid]?.unit)}`, '0', NUM)).join('')}${sel('rok', 'حالة البضاعة', [['1', 'صالحة، ترجع للرف'], ['', 'تالفة']], '1')}${sel('rvia', 'المبلغ', s.party ? [['debt', 'ينقص من دين الزبون'], ['cash', 'يرجع نقدي']] : [['cash', 'يرجع نقدي']], s.party ? 'debt' : 'cash')}${fld('rwhy', 'سبب الإرجاع')}<div class="sp"></div>${btn('saveRet', 'تسجيل الإرجاع', 'p w', id)}`]; },
   why(x) { return ['تأكيد الإلغاء', `<p>العملية بتضل بالسجل وبينعكس أثرها على الصندوق والبضاعة والديون.</p>${fld('vwhy', 'سبب الإلغاء')}<div class="sp"></div>${btn('doVoid', 'إلغاء العملية', 'd w', x)}`]; },
   party(id) {
     const p = S.parties[id], l = S.journal.filter(j => j.party === id && j.amt).slice(-80).reverse(), c = p.kind === 'c';
-    return [p.name, `<p class="soft"><span dir="ltr">${esc(p.phone)}</span>${p.limit ? ' · حد الدين ' + txt(p.limit) : ''}</p><div class="big" style="margin-top:8px"><div><span>${p.bal < 0 ? 'رصيد زائد' : c ? 'عليه' : 'إله عنا'}</span><b>${txt(Math.abs(p.bal))}</b></div></div><div class="row wrap" style="margin-top:12px">${btn('payTo', c ? 'قبض دفعة' : 'دفع للمورد', 'p', id)}${btn('stmt', 'نسخ كشف الحساب', '', id)}${btn('editP', 'تعديل', '', id)}${!H && !p.bal && owner() ? btn('forgetP', 'حذف بياناته', 'd', id) : ''}</div><h3 class="sec">الحساب</h3><div class="led" style="margin-top:8px">${l.map(j => li(opName(S.ops[j.id]), when(j.t), M(j.amt), j.k === 'sale' ? 'inv' : '', j.id)).join('') || empty('ما في حركات')}</div>`];
+    return [p.name, `<p class="soft"><span dir="ltr">${esc(p.phone)}</span>${p.limit ? ' · حد الدين ' + txt(p.limit) : ''}</p><div class="big" style="margin-top:8px"><div><span>${p.bal < 0 ? 'رصيد زائد' : c ? 'عليه' : 'إله عنا'}</span><b>${txt(Math.abs(p.bal))}</b></div></div><div class="row wrap" style="margin-top:12px">${btn('payTo', c ? 'قبض دفعة' : 'دفع للمورد', 'p', id)}${btn('sendStmt', 'إرسال كشف الحساب', '', id)}${btn('editP', 'تعديل', '', id)}${!H && !p.bal && owner() ? btn('forgetP', 'حذف بياناته', 'd', id) : ''}</div><h3 class="sec">الحساب</h3><div class="led" style="margin-top:8px">${l.map(j => li(opName(S.ops[j.id]), when(j.t), M(j.amt), j.k === 'sale' ? 'inv' : '', j.id)).join('') || empty('ما في حركات')}</div>`];
   },
   partyEdit(x) { const p = S.parties[x], k = p ? p.kind : x; return [p ? 'تعديل ' + p.name : k === 'c' ? 'زبون جديد' : 'مورد جديد', `${fld('nname', 'الاسم', p?.name)}${fld('nphone', 'الهاتف', p?.phone, 'inputmode="tel" dir="ltr"')}${k === 'c' && owner() ? fld('nlimit', 'أعلى دين مسموح (اختياري)', p?.limit ? plain(p.limit) : '', NUM) : ''}<div class="sp"></div>${btn('saveParty', 'حفظ', 'p w', x)}`]; },
   pay(x) { const one = S.parties[x], k = one ? one.kind : x; return [k === 'c' ? 'قبض من زبون' : 'دفع لمورد', `${one ? `<p>${esc(one.name)}: ${M(one.bal)}</p><input type="hidden" id="payp" value="${esc(one.id)}">` : sel('payp', 'الاسم', people(k).map(p => [p.id, p.name + ' — ' + txt(p.bal)]), '')}${fld('payamt', 'المبلغ', one && one.bal > 0 ? plain(one.bal) : '', NUM)}${sel('via', 'كيف؟', [['cash', 'كاش'], ['bank', 'شام كاش أو تحويل']], 'cash')}<div class="sp"></div>${btn('savePay', 'تسجيل', 'p w')}`]; },
@@ -356,7 +356,7 @@ const sheets = {
   bret(id) { const b = S.buys[id]; return ['إرجاع للمورد', `${b.lines.map((l, i) => fld('bq' + i, `${esc(S.products[l.pid]?.name)} — فيك ترجّع ${Q(l.q - l.rq)}`, '0', NUM)).join('')}${sel('bvia', 'المبلغ', b.party ? [['debt', 'ينقص من ديننا إله'], ['cash', 'رجّعه كاش']] : [['cash', 'رجّعه كاش']], b.party ? 'debt' : 'cash')}<div class="sp"></div>${btn('saveBret', 'تسجيل الإرجاع', 'p w', id)}`]; },
   worker(id) { const w = S.workers[id] || {}; return [w.id ? w.name : 'عامل جديد', `${fld('wkn', 'اسم العامل', w.name)}${fld('wkp', w.id ? 'رمز جديد (اتركه فاضي ليضل نفسه)' : 'رمز من 4 أرقام', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"')}<h3 class="sec">شو مسموح إله غير البيع؟</h3>${PERMS.map(([k, t]) => `<label class="ok"><input type="checkbox" id="pm-${k}"${w.perms?.[k] ? ' checked' : ''}><span>${t}</span></label>`).join('')}${fld('wkm', 'أعلى خصم % (إذا مسموح)', w.max ?? 5, NUM)}<div class="sp"></div>${btn('saveWorker', 'حفظ', 'p w', id)}${w.id ? `<div style="height:10px"></div>${btn('offWorker', 'إيقاف العامل', 'd w', id)}` : ''}`]; },
   paste() { return ['إدخال أصناف كتير', `<p class="soft">انسخ الجدول من Excel والصقه هون. كل صنف بسطر، والأعمدة بالترتيب: الاسم، سعر البيع، التكلفة، الكمية، الباركود.</p><label class="f" for="ptxt">الأصناف<textarea id="ptxt" rows="7" placeholder="سكر&#9;75&#9;63&#9;50"></textarea></label><div class="sp"></div>${btn('savePaste', 'إضافة الأصناف', 'p w')}`]; },
-  scan(x) { const cam = !H && 'BarcodeDetector' in window; return ['مسح باركود', `${cam ? '<video id="cam" playsinline muted></video>' : ''}<p class="soft">${cam ? 'وجّه الكاميرا على الباركود.' : H ? 'صوّر الباركود من قريب، أو اكتب الرقم.' : 'امسح بقارئ الباركود أو اكتب الرقم.'}</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${H ? btn('shot', 'صوّر الباركود', 'p') : ''}${btn('useCode', 'بحث', '', x)}</div><p class="note" id="scanmsg" hidden></p>`]; },
+  scan(x) { if (Plat.native) return ['مسح باركود', `<p class="soft">الكاميرا بتفتح لحالها. إذا سكّرتها، اكتب الرقم أو امسح بقارئ خارجي.</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${btn('rescan', 'افتح الكاميرا', 'p', x)}${btn('useCode', 'بحث', '', x)}</div>`]; const cam = !H && 'BarcodeDetector' in window; return ['مسح باركود', `${cam ? '<video id="cam" playsinline muted></video>' : ''}<p class="soft">${cam ? 'وجّه الكاميرا على الباركود.' : H ? 'صوّر الباركود من قريب، أو اكتب الرقم.' : 'امسح بقارئ الباركود أو اكتب الرقم.'}</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${H ? btn('shot', 'صوّر الباركود', 'p') : ''}${btn('useCode', 'بحث', '', x)}</div><p class="note" id="scanmsg" hidden></p>`]; },
   role() { const w = Object.values(S.workers).filter(x => !x.off); return ['مين عم يشتغل؟', `${w.length ? sel('who', 'الاسم', [['', 'صاحب المحل'], ...w.map(x => [x.id, x.name])], '') : ''}${fld('pin', 'الرمز', '', 'type="password" inputmode="numeric" maxlength="8" autocomplete="off"')}<div class="sp"></div>${btn('unlock', 'دخول', 'p w')}<p class="soft" style="margin-top:12px">نسيت الرمز؟ اكتب رمز الاسترجاع يلي حفظته أول مرة.</p>`]; },
   pinNew() { return ['رمز جديد', `${fld('np', '4 أرقام', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"')}<div class="sp"></div>${btn('savePin', 'حفظ', 'p w')}`]; },
   rescue(x) { return ['اكتب هالرمز على ورقة', `<p>إذا نسيت رمزك، هاد بيفتحلك التطبيق. ما بيظهر مرة ثانية، وما حدا بيقدر يطلعه غيرك.</p><p class="code n">${esc(x)}</p>${btn('close', 'كتبته', 'p w')}`]; },
@@ -376,7 +376,7 @@ function open(n, x) {
 let cam = null, camRun = 0;
 const stopCam = () => { camRun++; cam?.getTracks().forEach(t => t.stop()); cam = null; };
 async function camera(x) {
-  stopCam(); const v = $('#cam'); if (!v) return; const run = camRun; let last = '', at = 0;
+  stopCam(); if (Plat.native) { const run = camRun; for (;;) { let c = ''; try { c = await Plat.native.scan(); } catch { } if (!c || run !== camRun) return; found(c, x, true); if (x !== 'sell' || sheet?.[0] !== 'scan') return; } } const v = $('#cam'); if (!v) return; const run = camRun; let last = '', at = 0;
   try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); if (run !== camRun) return st.getTracks().forEach(t => t.stop()); cam = st; v.srcObject = st; await v.play(); const det = new BarcodeDetector();
     while (run === camRun && v.isConnected) { const c = (await det.detect(v).catch(() => []))[0]?.rawValue; if (c && (c !== last || Date.now() - at > 2000)) { last = c; at = Date.now(); navigator.vibrate?.(60); found(c, x, true); } await new Promise(r => setTimeout(r, 150)); }
   } catch { if (run === camRun) { v.remove(); toast('الكاميرا مو متاحة. اكتب الرقم'); } }
@@ -390,7 +390,15 @@ function live() {
 const buySum = () => Math.max(0, buy.lines.reduce((a, l) => a + l.c, 0) - q$($('#bdisc').value) + q$($('#bextra').value));
 const wa = p => { p = String(p || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '').replace(/^00/, ''); return /^09\d{8}$/.test(p) ? '963' + p.slice(1) : p.length > 10 ? p : ''; };
 const invText = s => [S.cfg.name, S.cfg.phone, 'فاتورة ' + s.no + ' — ' + when(s.t), ...s.lines.map(l => `${S.products[l.pid]?.name}: ${l.n} ${l.un} × ${txt(l.price)} = ${txt(l.a)}`), s.disc ? 'خصم: ' + txt(s.disc) : '', `الإجمالي: ${txt(s.net)} ${cur()}`, `المدفوع: ${txt(s.paid)}`, s.net > s.paid ? 'الباقي: ' + txt(s.net - s.paid) : ''].filter(Boolean).join('\n');
-const copy = async t => { try { await navigator.clipboard.writeText(t); toast('انتسخ'); } catch { toast('المتصفح ما سمح بالنسخ'); } };
+const invDoc = s => { const v = S.voided[s.id], due = s.net - s.paid; return { shop: S.cfg.name, phone: S.cfg.phone, title: 'فاتورة بيع', no: s.no, date: when(s.t), stamp: v ? ['ملغاة', 0] : due > 0 ? ['باقي دين', 0] : ['مدفوعة', 1], meta: [['الزبون', S.parties[s.party]?.name], ['البائع', s.by]], head: ['الصنف', 'المبلغ (' + cur() + ')'], rows: s.lines.map(l => [S.products[l.pid]?.name || '', l.n + ' ' + l.un + ' × ' + txt(l.price) + (l.rq ? ' · رجع ' + Q(l.rq) : ''), txt(l.a)]), sums: [...(s.disc ? [['المجموع', txt(s.sub)], ['خصم', '-' + txt(s.disc)]] : []), ['الإجمالي', txt(s.net), 'big'], ['المدفوع', txt(s.paid)], ...(due > 0 ? [['الباقي عليه', txt(due), 'red']] : [])], foot: 'شكراً لزيارتكم' }; };
+const stmtDoc = p => { const l = S.journal.filter(j => j.party === p.id && j.amt); return { shop: S.cfg.name, phone: S.cfg.phone, title: 'كشف حساب', no: '', date: when(Date.now()), meta: [[p.kind === 'c' ? 'الزبون' : 'المورد', p.name]], head: ['الحركة', 'المبلغ (' + cur() + ')'], rows: l.slice(-60).map(j => [opName(S.ops[j.id]), when(j.t), txt(j.amt)]), sums: [...(l.length > 60 ? [['رصيد قبلها', txt(l.slice(0, -60).reduce((a, j) => a + j.amt, 0))]] : []), [p.bal < 0 ? 'رصيد زائد' : 'الباقي', txt(Math.abs(p.bal)), 'big']], foot: '' }; };
+async function shareImg(d, name, text) {
+  let b; try { b = await Docs.png(d); } catch { return toast('ما قدرنا نجهز الصورة'); }
+  if (Plat.native) return Plat.native.share(name, b, text).catch(() => toast('ما انفتحت المشاركة'));
+  const f = new File([b], name, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') save(name, b); } } else save(name, b);
+}
+const copy = async t => { if (Plat.native) { Plat.native.copy(t); return toast('انتسخ'); } try { await navigator.clipboard.writeText(t); toast('انتسخ'); } catch { toast('المتصفح ما سمح بالنسخ'); } };
 function put(p, u = 'b') { const l = cart.lines.find(x => x.pid === p.id && x.u === u); if (l) l.n = +(l.n + 1).toFixed(3); else cart.lines.push({ pid: p.id, u, n: 1, price: price(p, u) }); drawCart(); }
 function sell(paid, party, disc, bank) {
   const lines = cart.lines.filter(l => l.n > 0 && S.products[l.pid]).map(l => { const p = S.products[l.pid]; return { pid: l.pid, q: Math.round(l.n * (l.u === 'p' ? p.pack : 1) * 1000), a: Math.round(l.n * l.price), n: l.n, un: l.u === 'p' ? p.packName : p.unit, price: l.price }; });
@@ -400,9 +408,10 @@ function sell(paid, party, disc, bank) {
   cart = { lines: [], disc: 0, party: '' }; find = ''; drafts(); draw(); open('inv', o.id);
 }
 async function save(name, data) {
+  if (Plat.native) return Plat.native.save(name, data instanceof Blob ? data : new Blob([data])).then(() => toast('انحفظ بمجلد التنزيلات'), () => toast('ما انحفظ الملف'));
   if (!H) { const u = URL.createObjectURL(new Blob([data])), a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return toast('نزل الملف'); }
   let d; try { d = await window.claude?.use?.('downloads'); } catch { }
-  if (!d) return copy(data).then(() => toast('التنزيل مو متاح هون، فنسخنا المحتوى'));
+  if (!d) return data instanceof Blob ? toast('التنزيل مو متاح هون') : copy(data).then(() => toast('التنزيل مو متاح هون، فنسخنا المحتوى'));
   try { await d.save({ filename: name, data }); toast('تم'); } catch { toast('ما اكتمل التنزيل'); }
 }
 const oldHash = async s => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('daftar' + code + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, 0)).join(''); };
@@ -459,9 +468,9 @@ const A = {
   async joinPick(i) { mergeOps(found2[i].ops); found2 = []; drv = { on: true, last: Date.now(), n: map.size }; LS.set('drive', drv); role = { who: 'owner', name: '' }; close(); A.go('home'); open('pinNew'); toast('رجعت بياناتك. حط رمز لهالجهاز'); },
   doForget(id) { const o = add('forget', { party: id }); if (o) { scrub(); S = D.replay([...map.values()]); persist(); soon(); } done(o, 'انحذفت بياناته'); },
   async doWipe() { if (val('wn') !== S.cfg.name) return toast('الاسم مو مطابق'); await Plat.local.clear(); try { for (const k of Object.keys(localStorage)) if (k.startsWith('daftar.')) localStorage.removeItem(k); } catch { } location.reload(); },
-  print(id) { const s = S.sales[id]; $('#paper').textContent = invText(s); window.print(); },
-  demo() { real ??= map; demo = true; map = new Map(sample().map(o => [o.id, o])); S = D.replay([...map.values()]); cart = { lines: [{ pid: 'p1', u: 'b', n: 2, price: 9000 }], disc: 0, party: '' }; held = []; buy = { lines: [], party: '' }; A.go('home'); },
-  enddemo() { demo = false; cart = LS.get('cart', null) || { lines: [], disc: 0, party: '' }; held = LS.get('held', []); buy = LS.get('buy', null) || { lines: [], party: '' }; map = real; real = null; S = D.replay([...map.values()]); persist(); A.go('home'); flush(); },
+  print(id) { const s = S.sales[id]; $('#paper').innerHTML = Docs.html(invDoc(s)); if (Plat.native) Plat.native.print('فاتورة ' + s.no); else window.print(); },
+  demo(x, saved) { const l = saved || sample(); real ??= map; demo = true; map = new Map(l.map(o => [o.id, o])); S = D.replay([...map.values()]); cart = { lines: saved ? [] : [{ pid: 'p1', u: 'b', n: 2, price: 9000 }], disc: 0, party: '' }; held = []; persist(); buy = { lines: [], party: '' }; A.go('home'); },
+  enddemo() { demo = false; try { localStorage.removeItem('daftar.demo'); } catch { } cart = LS.get('cart', null) || { lines: [], disc: 0, party: '' }; held = LS.get('held', []); buy = LS.get('buy', null) || { lines: [], party: '' }; map = real; real = null; S = D.replay([...map.values()]); persist(); A.go('home'); flush(); },
   pick(x) { put(S.products[x]); }, inc(i) { const l = cart.lines[i]; l.n = +(l.n + 1).toFixed(3); drawCart(); }, dec(i) { const l = cart.lines[i]; l.n = +(l.n - 1).toFixed(3); if (l.n <= 0) cart.lines.splice(i, 1); drawCart(); }, rm(i) { cart.lines.splice(i, 1); drawCart(); },
   unit(i) { const l = cart.lines[i], p = S.products[l.pid]; l.u = l.u === 'p' ? 'b' : 'p'; l.price = price(p, l.u); drawCart(); },
   saveLp(i) { cart.lines[i].price = q$(val('lp')); close(); drawCart(); },
@@ -487,6 +496,8 @@ const A = {
   offProd(id) { done(add('product', { v: { id, off: true } }), 'توقف المنتج، وسجله محفوظ'); },
   saveCount(id) { const a = num(val('act')); if (!(a >= 0)) return toast('اكتب الكمية الفعلية'); const d = Math.round(a * 1000) - S.products[id].qty; if (!d) { close(); return toast('الكمية مطابقة'); } done(add('count', { lines: [{ pid: id, d }], why: val('why') }), 'تعدلت الكمية'); },
   copy(id) { copy(invText(S.sales[id])); },
+  sendInv(id) { const s = S.sales[id]; return shareImg(invDoc(s), 'فاتورة ' + s.no + '.png', ''); },
+  sendStmt(id) { const p = S.parties[id]; return shareImg(stmtDoc(p), 'كشف حساب ' + p.name.replace(/[^\p{L}\p{N} ]/gu, '') + '.png', ''); },
   stmt(id) { const p = S.parties[id]; copy([S.cfg.name, 'كشف حساب ' + p.name, ...S.journal.filter(j => j.party === id && j.amt).map(j => when(j.t) + ' | ' + opName(S.ops[j.id]) + ' | ' + txt(j.amt)), 'الرصيد: ' + txt(p.bal) + ' ' + cur()].join('\n')); },
   saveRet(id) { const s = S.sales[id], l = s.lines.map((l, i) => ({ i, q: Math.min(l.q - l.rq, Math.round((num(val('rq' + i)) || 0) * 1000)), ok: val('rok') ? 1 : 0 })).filter(l => l.q > 0); if (!l.length) return toast('حدد الكمية المرتجعة'); done(add('ret', { ref: id, lines: l, via: val('rvia'), why: val('rwhy') }), 'تسجّل الإرجاع'); },
   voidS(id) { open('why', id); }, doVoid(id) { if (!val('vwhy')) return toast('اكتب السبب'); done(add('void', { ref: id, why: val('vwhy') }), 'انلغت العملية وضلّت بالسجل'); },
@@ -514,9 +525,20 @@ const A = {
     if (!ok && !res) { LS.set('tries', { n: t.n + 1, at: Date.now() }); return toast('الرمز غلط'); }
     LS.set('tries', { n: 0, at: 0 }); role = { who: 'owner', name: '' }; LS.set('role', role); close(); A.go('home'); if (res) open('pinNew');
   },
-  shot() { $('#shot').click(); }, useCode(x) { found(val('code'), x); },
+  rescan(x) { camera(x); }, shot() { $('#shot').click(); }, useCode(x) { found(val('code'), x); },
   backup() { save('daftar-' + iso(Date.now()) + '.json', JSON.stringify({ app: 'daftar', v: 2, sid: S.cfg.sid, name: S.cfg.name, ops: [...map.values()] })); if (!demo) { fileAt = Date.now(); LS.set('fileAt', fileAt); }  }, restore() { $('#restore').click(); },
-  csv() { const [a, b] = range(), c = s => { s = String(s ?? ''); if (/^[=+@-]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }; const rows = [['الفاتورة', 'التاريخ', 'العامل', 'الزبون', 'المنتج', 'الكمية', 'الوحدة', 'السعر', 'المبلغ', 'التكلفة', 'الحالة'].map(c).join(',')]; for (const s of Object.values(S.sales)) if (s.t >= a && s.t < b) for (const l of s.lines) rows.push([c(s.no), c(iso(s.t)), c(s.by), c(S.parties[s.party]?.name), c(S.products[l.pid]?.name), l.n, c(l.un), l.price / K(), l.a / K(), l.cost / K(), c(S.voided[s.id] ? 'ملغاة' : '')].join(',')); save('daftar-sales.csv', '\ufeff' + rows.join('\r\n')); }
+  xlsx() {
+    const [a, b] = range(), k = v => Math.round(v) / K(), r = D.profit(S, a, b), [m0] = itemSales(a, b), name = i => S.products[i]?.name || '', sales = Object.values(S.sales).filter(s => s.t >= a && s.t < b).sort((x, y) => x.t - y.t), T = t => S.cfg.name + ' — ' + t, c = cur();
+    const f = Docs.xlsx([
+      { name: 'الملخص', title: T('ملخص الأرباح'), cols: [['البند', 34, 't'], ['المبلغ (' + c + ')', 22, 'm']], rows: [['إجمالي المبيعات', k(r.sales)], ['الخصومات', -k(r.disc)], ['المرتجعات', -k(r.returns)], ['صافي المبيعات', k(r.net)], ['تكلفة البضاعة يلي انباعت', -k(r.cogs)], ['مجمل الربح', k(r.gross)], ...Object.entries(r.cats).filter(x => x[1]).map(x => ['مصروف: ' + x[0], -k(x[1])]), ['تالف وفروقات جرد', -k(r.shrink)], ['فروقات الصندوق', -k(r.cashdiff)], ['صافي الربح', k(r.profit)]] },
+      { name: 'الفواتير', title: T('فواتير البيع'), cols: [['رقم الفاتورة', 16, 't'], ['التاريخ', 20, 'd'], ['البائع', 18, 't'], ['الزبون', 20, 't'], ['الإجمالي', 16, 'm'], ['المدفوع', 16, 'm'], ['الباقي', 16, 'm'], ['المرتجع', 14, 'm'], ['الحالة', 12, 't']], rows: sales.map(s => [s.no, s.t, s.by, S.parties[s.party]?.name || '', k(s.net), k(s.paid), k(s.net - s.paid), k(s.returned), S.voided[s.id] ? 'ملغاة' : 'صحيحة']) },
+      { name: 'تفاصيل البيع', title: T('الأصناف بكل فاتورة'), cols: [['رقم الفاتورة', 16, 't'], ['التاريخ', 20, 'd'], ['الصنف', 28, 't'], ['الكمية', 12, 'q'], ['الوحدة', 12, 't'], ['السعر', 14, 'm'], ['المبلغ', 16, 'm'], ['التكلفة', 16, 'm'], ['الحالة', 12, 't']], rows: sales.flatMap(s => s.lines.map(l => [s.no, s.t, name(l.pid), l.n, l.un, k(l.price), k(l.a), k(l.cost), S.voided[s.id] ? 'ملغاة' : 'صحيحة'])) },
+      { name: 'أرباح الأصناف', title: T('أرباح الأصناف'), cols: [['الصنف', 28, 't'], ['الكمية', 14, 'q'], ['المبيعات', 18, 'm'], ['التكلفة', 18, 'm'], ['الربح', 18, 'm']], rows: Object.entries(m0).sort((x, y) => y[1].a - x[1].a).map(([i, x]) => [name(i), x.q / 1000, k(x.a), k(x.c), k(x.a - x.c)]), total: [2, 3, 4] },
+      { name: 'البضاعة', title: T('البضاعة الموجودة هلق'), cols: [['الصنف', 28, 't'], ['القسم', 26, 't'], ['الكمية', 14, 'q'], ['الوحدة', 12, 't'], ['سعر البيع', 16, 'm'], ['متوسط التكلفة', 18, 'm'], ['القيمة', 18, 'm']], rows: prods().map(p => [p.name, p.cat || '', p.qty / 1000, p.unit, k(p.price), k(p.avg), k(p.val)]), total: [6] },
+      { name: 'الديون', title: T('الديون هلق'), cols: [['الاسم', 26, 't'], ['النوع', 14, 't'], ['الهاتف', 20, 't'], ['المبلغ', 18, 'm']], rows: [...people('c').map(p => [p.name, 'إلنا عنده', p.phone || '', k(p.bal)]), ...people('s').map(p => [p.name, 'إله عنا', p.phone || '', k(p.bal)])].filter(x => x[3]) }
+    ]);
+    save('daftar-' + iso(Date.now()) + '.xlsx', f);
+  }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const { a, x = '' } = b.dataset; if (Object.hasOwn(A, a)) A[a](x); else if (Object.hasOwn(sheets, a)) open(a, x); });
 document.addEventListener('input', e => {
@@ -557,13 +579,13 @@ $('#restore').addEventListener('change', async e => {
 
 /* بيانات التجربة: وهمية بالكامل ولا تُحفظ */
 function sample() {
-  let i = 0; const n = Date.now(), L = [], T = (d, k, o) => L.push({ id: 'd' + (++i), k, t: Math.min(n - 1000 + i, day(new Date(), -d) + 32400000 + i * 60000), by: 'صاحب المتجر', ...o });
+  let i = 0, sn = 0; const n = Date.now(), L = [], T = (d, k, o) => L.push({ id: 'd' + (++i), k, t: Math.min(n - 1000 + i, day(new Date(), -d) + 32400000 + i * 60000), by: 'صاحب المتجر', ...o });
   T(20, 'cfg', { v: { name: 'بقالة التجربة', cur: 'new', round: 100 } }); T(20, 'capital', { amt: 3000000 }); T(20, 'rate', { rate: 15000 });
   T(20, 'party', { v: { id: 's1', kind: 's', name: 'مورد الجملة' } }); T(20, 'party', { v: { id: 'c1', kind: 'c', name: 'أبو محمد', limit: 100000 } }); T(20, 'party', { v: { id: 'c2', kind: 'c', name: 'أم خالد' } });
   const P = [['p1', 'رز 1 كيلو', 'الأرز والحبوب', 'كيلو', 9000, 7200, 40], ['p2', 'سكر', 'السكر', 'كيلو', 7500, 6300, 50], ['p3', 'زيت 1 ليتر', 'الزيوت والدهون', 'عبوة', 21000, 17500, 24], ['p4', 'شاي 500 غرام', 'الشاي والقهوة', 'باكيت', 32000, 26500, 12], ['p5', 'عصير', 'العصائر', 'قطعة', 2500, 1800, 72], ['p6', 'معكرونة', 'الأرز والحبوب', 'باكيت', 5500, 4300, 30], ['p7', 'صابون', 'مواد التنظيف', 'قطعة', 4000, 3000, 6], ['p8', 'جبنة بيضا', 'الألبان والأجبان', 'كيلو', 38000, 31000, 8]];
   for (const p of P) T(19, 'product', { v: { id: p[0], name: p[1], cat: p[2], unit: p[3], price: p[4], min: 5, codes: [], ...(p[0] === 'p5' ? { pack: 12, packName: 'كرتونة', packPrice: 28000 } : {}) } });
   const tot = P.reduce((a, p) => a + p[5] * p[6], 0); T(18, 'buy', { lines: P.map(p => ({ pid: p[0], q: p[6] * 1000, c: p[5] * p[6], exp: p[0] === 'p8' ? iso(day(new Date(), 6)) : p[0] === 'p5' ? iso(day(new Date(), 25)) : undefined })), paid: tot - 400000, party: 's1', rate: 15000 });
-  const s = (d, ls, paid, party) => { const lines = ls.map(([k, q]) => { const p = P[k - 1]; return { pid: p[0], q: q * 1000, n: q, un: p[3], price: p[4], a: Math.round(p[4] * q) }; }), net = lines.reduce((a, l) => a + l.a, 0); T(d, 'sale', { lines, disc: 0, paid: paid ?? net, party, no: 'T-' + (i - 16) }); };
+  const s = (d, ls, paid, party) => { const lines = ls.map(([k, q]) => { const p = P[k - 1]; return { pid: p[0], q: q * 1000, n: q, un: p[3], price: p[4], a: Math.round(p[4] * q) }; }), net = lines.reduce((a, l) => a + l.a, 0); T(d, 'sale', { lines, disc: 0, paid: paid ?? net, party, no: 'T-' + ++sn }); };
   s(5, [[1, 5], [2, 3], [3, 2]]); s(3, [[4, 2], [5, 12]], 40000, 'c1'); s(2, [[8, 1.5], [6, 4]]); T(1, 'exp', { cat: 'كهرباء', amt: 45000 }); T(1, 'pay', { party: 's1', amt: 150000 }); s(1, [[1, 4], [7, 2]], 0, 'c2');
   T(1, 'exp', { cat: 'إيجار', amt: 300000, due: true, day: iso(day(new Date(), 3)) }); T(0, 'rate', { rate: 15700 }); s(0, [[1, 3], [2, 2], [5, 6]]); s(0, [[3, 2], [4, 1]]); s(0, [[8, 0.75], [6, 3]], 20000, 'c1'); return L;
 }
@@ -574,9 +596,10 @@ font();
 const hot = window.claude?.hot;
 const keep = () => ({ sheet, demo, f: [...document.querySelectorAll('#m input[id],#m select[id],#dlg input[id],#dlg select[id]')].filter(e => e.type !== 'password' && e.type !== 'checkbox' && !e.dataset.cnt).map(e => [e.id, e.value]) });
 addEventListener('input', () => hot?.snapshot(keep), true);
-const boot = d => { draw(); if (d?.demo) A.demo(); if (d?.sheet && S.cfg.name) try { open(...d.sheet); } catch { } for (const [i, v] of d?.f || []) { const e = document.getElementById(i); if (e) e.value = v; } };
+const boot = d => { draw(); const old = LS.get('demo', null); if (!S.cfg.name && (d?.demo || old)) A.demo('', Array.isArray(old) && old.length ? old : null); if (d?.sheet && S.cfg.name) try { open(...d.sheet); } catch { } for (const [i, v] of d?.f || []) { const e = document.getElementById(i); if (e) e.value = v; } };
 if (H) hot?.ready ? hot.ready(boot) : boot(hot?.data);
 else Plat.local.load().then(l => { l.forEach(o => { map.set(o.id, o); saved.add(o.id); }); S = D.replay([...map.values()]); }, () => toast('المتصفح ما سمح بالحفظ. لا تستعمل نافذة خاصة')).then(() => { boot(); if (drv.on) Plat.drive.loadGis().catch(() => { }); });
-if (!H && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if (Plat.native) { window.appBack = () => { if (dlg.open) { close(); return true; } if (S.cfg.name && view !== 'home') { A.go('home'); return true; } return false; }; setTimeout(() => { if (drv.on && !demo) driveSync(true); }, 3000); }
+if (!H && !Plat.native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 connect().then(() => { if (!S.cfg.name) draw(); }); setTimeout(() => { if (dbState === 'wait') { dbState = 'late'; if (!S.cfg.name) draw(); } }, 10000);
 }

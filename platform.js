@@ -1,6 +1,12 @@
 /* الحفظ على الجهاز، الرمز، والنسخ إلى Google Drive صاحب المحل */
 {
   const te = new TextEncoder(), hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  /* ---- تطبيق أندرويد: الجسر مع الجهاز ---- */
+  const N = window.DaftarNative || null, wait = {}; let seq = 0;
+  window.__daftar = (id, ok, v) => { const w = wait[id]; delete wait[id]; if (w) ok ? w[0](v) : w[1](Error(v || 'failed')); };
+  const ask = (f, ...a) => new Promise((ok, no) => { const id = String(++seq); wait[id] = [ok, no]; N[f](id, ...a); });
+  const b64 = async b => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+  const native = N && { scan: () => ask('scan'), save: async (n, b) => ask('save', n, b.type || 'application/octet-stream', await b64(b)), share: async (n, b, t) => ask('share', n, b.type, await b64(b), t || ''), print: t => N.print(t), copy: t => N.copy(t), token: i => ask('token', !!i), stale: t => N.stale(t), revoke: t => ask('revoke', t) };
   /* ---- قاعدة الجهاز ---- */
   let dbp;
   const dbo = () => dbp ??= new Promise((ok, no) => { const r = indexedDB.open('daftar', 1); r.onupgradeneeded = () => r.result.createObjectStore('ops', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -19,17 +25,19 @@
   /* ---- Google Drive ---- */
   const SCOPE = 'https://www.googleapis.com/auth/drive.file', API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files', FOLDER = 'دفتر - نسخة احتياطية';
   let token = '', until = 0, gis;
-  const cid = () => window.DAFTAR_CONFIG?.googleClientId || '';
-  const loadGis = () => gis ??= new Promise((ok, no) => { if (window.google?.accounts?.oauth2) return ok(); const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { gis = null; s.remove(); no(Error('offline')); }; document.head.append(s); });
+  const cid = () => native ? 'native' : window.DAFTAR_CONFIG?.googleClientId || '';
+  const loadGis = () => native ? Promise.resolve() : gis ??= new Promise((ok, no) => { if (window.google?.accounts?.oauth2) return ok(); const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { gis = null; s.remove(); no(Error('offline')); }; document.head.append(s); });
   const live = () => !!token && Date.now() < until;
   // تُستدعى من ضغطة زر فقط: Google قد يفتح نافذة الموافقة
-  const signIn = () => new Promise((ok, no) => {
+  const nativeToken = async i => { token = await native.token(i); until = Date.now() + 45 * 60000; };
+  const quiet = async () => { if (live()) return true; if (!native) return false; try { await nativeToken(false); return true; } catch { return false; } };
+  const signIn = () => native ? nativeToken(true) : new Promise((ok, no) => {
     if (!window.google?.accounts?.oauth2) return no(Error('offline'));
     google.accounts.oauth2.initTokenClient({ client_id: cid(), scope: SCOPE, callback: r => { if (!r.access_token || !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return no(Error('denied')); token = r.access_token; until = Date.now() + (Number(r.expires_in) - 60) * 1000; ok(); }, error_callback: () => no(Error('closed')) }).requestAccessToken();
   });
   async function call(url, o = {}) {
     const r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + token } });
-    if (r.status === 401) { token = ''; throw Error('expired'); }
+    if (r.status === 401) { native?.stale(token); token = ''; throw Error('expired'); }
     if (r.status === 403 && /storageQuota/.test(await r.clone().text())) throw Error('full');
     if (!r.ok) throw Error('drive ' + r.status); return r;
   }
@@ -60,6 +68,6 @@
   }
   // محلات موجودة بحساب Google، لاسترجاعها على جهاز جديد
   async function shops() { const m = {}; for (const f of await files()) { const d = await read(f), s = m[d.sid] ??= { sid: d.sid, name: d.name, ops: [] }; s.ops.push(...d.ops); } return Object.values(m); }
-  const unlink = () => new Promise(ok => { const t = token; token = ''; until = 0; if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t, ok); else ok(); setTimeout(ok, 4000); });
-  window.Plat = { hosted: !!window.claude, local, salt, hash, pack, unpack, drive: { cid, loadGis, signIn, live, sync, shops, unlink } };
+  const unlink = () => new Promise(ok => { const t = token; token = ''; until = 0; if (native) return t ? native.revoke(t).then(ok, ok) : ok(); if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t, ok); else ok(); setTimeout(ok, 4000); });
+  window.Plat = { native, hosted: !!window.claude, local, salt, hash, pack, unpack, drive: { cid, loadGis, signIn, live, quiet, sync, shops, unlink } };
 }

@@ -1,0 +1,59 @@
+name: Android APK
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build
+        run: |
+          set -o pipefail
+          gradle -p android assembleDebug --console=plain 2>&1 | tee build.log || { grep -E "error:|What went wrong|^> |ERROR|not found" build.log | head -12 | while read -r l; do echo "::error title=build::$l"; done; exit 1; }
+      - name: Run on an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          yes | sdkmanager --install emulator platform-tools "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_5
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated > emu.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          sleep 15
+          adb install android/app/build/outputs/apk/debug/app-debug.apk
+          node android/smoke.mjs 2>&1 | tee smoke.log || true
+          test "${PIPESTATUS[0]}" = 0 || { tail -5 smoke.log | while read -r l; do echo "::error title=smoke::$l"; done; adb logcat -d -s AndroidRuntime:E chromium:E | tail -8 | while read -r l; do echo "::error title=logcat::$l"; done; exit 1; }
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Sign and release
+        env:
+          KEY: ${{ secrets.DAFTAR_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::warning title=key::DAFTAR_KEY secret is missing, so no APK was released"; exit 0; fi
+          KEY="$(printf %s "$KEY" | tr -d ' \r\n')"
+          export DAFTAR_KEYPASS="${KEY%%:*}" DAFTAR_KEYFILE="$RUNNER_TEMP/daftar.p12"
+          echo "::add-mask::$DAFTAR_KEYPASS"
+          printf %s "${KEY#*:}" | base64 -d > "$DAFTAR_KEYFILE"
+          gradle -p android assembleRelease --console=plain
+          rm -f "$DAFTAR_KEYFILE"
+          cp android/app/build/outputs/apk/release/app-release.apk daftar.apk
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs daftar.apk | grep SHA-1 | sed 's/^/::notice title=cert::/'
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" daftar.apk --title "دفتر 1.0.$GITHUB_RUN_NUMBER" --notes "نسخة أندرويد. نزّل daftar.apk وافتحه للتركيب."

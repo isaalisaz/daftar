@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+def keyFile = System.getenv('DAFTAR_KEYFILE')
+// ملفات التطبيق نفسها يلي على الموقع بتنحط جوّا الـ APK
+def web = tasks.register('copyWeb', Copy) {
+    from(rootDir.parentFile) { include '*.js', '*.html', '*.png', '*.webmanifest'; exclude 'sw.js' }
+    into layout.buildDirectory.dir('web')
+}
+android {
+    namespace 'io.github.isaalisaz.daftar'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.isaalisaz.daftar'
+        minSdk 24
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+    }
+    signingConfigs { if (keyFile) release { storeFile file(keyFile); storePassword System.getenv('DAFTAR_KEYPASS'); keyAlias 'daftar'; keyPassword System.getenv('DAFTAR_KEYPASS') } }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release { if (keyFile) signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('web')
+}
+tasks.named('preBuild') { dependsOn web }
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.android.gms:play-services-auth:21.3.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+}
