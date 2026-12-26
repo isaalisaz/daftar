@@ -2,7 +2,7 @@ name: Android APK
 on:
   push: { branches: [main, 'try/**'] }
   workflow_dispatch:
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -37,6 +37,9 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: scan, path: scan.png, if-no-files-found: ignore }
+      - if: always()
+        run: |
+          mkdir o; cp scan.png smoke.log o/; cd o; git init -qb x; git add .; git -c user.name=ci -c user.email=ci@localhost commit -qm out; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" x:refs/heads/try-out
   release:
     needs: test
     if: github.ref == 'refs/heads/main'
