@@ -3,3 +3,6 @@ android/**/build/
 *.p12
 *.jks
 node_modules/
+bc/
+*.log
+scan.png

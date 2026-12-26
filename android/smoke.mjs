@@ -17,7 +17,16 @@ must(/Chooser|Resolver/i.test(sh('shell dumpsys activity activities')), 'ناف�
 must(await js(`Plat.native.save('t.xlsx',Docs.xlsx([{name:'a',title:'b',cols:[['c',10,'t']],rows:[['d']]}])).then(()=>true)`), 'حفظ ملف بالتنزيلات');
 must(sh('shell ls /sdcard/Download').includes('t.xlsx'), 'الملف موجود');
 say('google بدون حساب: ' + await js(`Plat.native.token(false).then(()=>'token',e=>e.message)`));
-js(`Plat.native.scan()`); await nap(5000); must(/CaptureActivity|GrantPermissions/.test(sh('shell dumpsys activity activities')), 'فتح الكاميرا للباركود'); sh('shell input keyevent 4'); await nap(1000);
+js(`Plat.native.scan()`); await nap(5000); must(/ScanActivity|GrantPermissions/.test(sh('shell dumpsys activity activities')), 'فتح الكاميرا للباركود'); sh('shell input keyevent 4'); await nap(1000); sh('shell input keyevent 4'); await nap(1000);
+// الكاميرا نفسها: بتوصل الصور للقارئ، والرجوع بيرجّع عالتطبيق
+sh(`shell pm grant ${P} android.permission.CAMERA`); sh('logcat -c'); js(`Plat.native.scan().then(c=>window.sc='['+c+']')`); await nap(9000);
+const cl = sh('logcat -d -s DaftarScan'); must(/frames \d+x\d+/.test(cl), 'الكاميرا شغّالة: ' + cl.match(/frames \d+x\d+/)?.[0]);
+import('node:fs').then(f => f.writeFileSync('scan.png', execSync('adb exec-out screencap -p', { maxBuffer: 3e7 }))); await nap(2500); sh('shell input keyevent 4'); await nap(1500); must(await js('window.sc') === '[]', 'الرجوع بدون مسح');
+// صور باركود صعبة: مايلة، مقلوبة، باهتة، مغبّشة، بعيدة عن النص
+sh('root'); await nap(4000);
+const F = '/sdcard/Android/data/' + P + '/files'; sh('shell mkdir -p ' + F); let bad = [];
+for (const f of (await import('node:fs')).readdirSync('bc')) { sh(`push bc/${f} ${F}/${f}`); sh('logcat -c'); sh(`shell am start -n ${P}/io.github.isaalisaz.daftar.ScanActivity --es test ${F}/${f}`); await nap(3000); const r = sh('logcat -d -s DaftarScan').match(/test \S+ (\S+)/)?.[1], want = f.split('_')[0]; say(f + ' ' + r); if (r !== want) bad.push(f + '=' + r); }
+must(!bad.length, 'قراءة كل الصور الصعبة ' + bad.join(' ')); js = await connect();
 sh('shell svc wifi disable'); sh('shell svc data disable'); sh('shell am force-stop ' + P); await nap(1500);
 js = await connect();
 must(await js(`document.querySelector('h1').innerText==='فحص'`), 'فتح بدون نت بعد الإغلاق');

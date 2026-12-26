@@ -15,7 +15,6 @@ import androidx.webkit.WebViewAssetLoader;
 import com.google.android.gms.auth.GoogleAuthUtil;
 import com.google.android.gms.auth.api.identity.*;
 import com.google.android.gms.common.api.*;
-import com.google.zxing.integration.android.*;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -25,7 +24,7 @@ import org.json.JSONObject;
 /** يعرض ملفات دفتر الموجودة داخل التطبيق، ويوصلها بالكاميرا والطباعة والمشاركة وحساب Google. */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final int FILES = 11, AUTH = 12, SAVE = 13;
+    private static final int FILES = 11, AUTH = 12, SAVE = 13, SCAN = 14;
     private WebView web;
     private ValueCallback<Uri[]> files;
     private String scanId, authId, saveId;
@@ -76,7 +75,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void scan(String id) {
             runOnUiThread(() -> {
                 scanId = id;
-                new IntentIntegrator(MainActivity.this).setPrompt("وجّه الكاميرا على الباركود").setBeepEnabled(true).setOrientationLocked(true).initiateScan();
+                startActivityForResult(new Intent(MainActivity.this, ScanActivity.class), SCAN);
             });
         }
         @JavascriptInterface public void copy(String t) { runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("دفتر", t))); }
@@ -153,9 +152,9 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code == IntentIntegrator.REQUEST_CODE) {
-            IntentResult r = IntentIntegrator.parseActivityResult(code, result, data);
-            if (scanId != null) reply(scanId, true, r == null ? "" : r.getContents());
+        if (code == SCAN) {
+            String c = result == RESULT_OK && data != null ? data.getStringExtra(ScanActivity.CODE) : "";
+            if (scanId != null) reply(scanId, true, c);
             scanId = null;
         } else if (code == FILES) {
             if (files != null) files.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null);
