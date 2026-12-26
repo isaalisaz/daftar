@@ -1,0 +1,31 @@
+::notice title=smoke::webview Chrome/113.0.5672.136
+::notice title=smoke::ok: بيعة
+::notice title=smoke::ok: ألوان
+::notice title=smoke::ok: نافذة مشاركة صورة الفاتورة
+::notice title=smoke::ok: حفظ ملف بالتنزيلات
+::notice title=smoke::ok: الملف موجود
+::notice title=smoke::google بدون حساب: setup
+::notice title=smoke::ok: فتح الكاميرا للباركود
+::notice title=smoke::ok: الكاميرا شغّالة: frames 768x1024
+::notice title=smoke::ok: الرجوع بدون مسح
+bc/4791038235095_any0.png: 1 file pushed, 0 skipped. 203.7 MB/s (49079 bytes in 0.000s)
+bc/4791038235095_any1.png: 1 file pushed, 0 skipped. 2.2 MB/s (68095 bytes in 0.030s)
+bc/4791038235095_any2.png: 1 file pushed, 0 skipped. 98.5 MB/s (81912 bytes in 0.001s)
+bc/4791038235095_any3.png: 1 file pushed, 0 skipped. 31.2 MB/s (98946 bytes in 0.003s)
+bc/4791038235095_any4.png: 1 file pushed, 0 skipped. 129.2 MB/s (111280 bytes in 0.001s)
+bc/4791038235095_any5.png: 1 file pushed, 0 skipped. 125.9 MB/s (112081 bytes in 0.001s)
+bc/4791038235095_blur.png: 1 file pushed, 0 skipped. 194.2 MB/s (48631 bytes in 0.000s)
+bc/4791038235095_diag.png: 1 file pushed, 0 skipped. 102.6 MB/s (97638 bytes in 0.001s)
+bc/4791038235095_far.png: 1 file pushed, 0 skipped. 220.5 MB/s (37694 bytes in 0.000s)
+bc/4791038235095_low.png: 1 file pushed, 0 skipped. 169.3 MB/s (43229 bytes in 0.000s)
+bc/4791038235095_side.png: 1 file pushed, 0 skipped. 161.8 MB/s (26931 bytes in 0.000s)
+bc/4791038235095_straight.png: 1 file pushed, 0 skipped. 166.7 MB/s (23455 bytes in 0.000s)
+bc/4791038235095_tilt.png: 1 file pushed, 0 skipped. 103.7 MB/s (73535 bytes in 0.001s)
+bc/4791038235095_upside.png: 1 file pushed, 0 skipped. 269.3 MB/s (61296 bytes in 0.000s)
+bc/96385074_ean8.png: 1 file pushed, 0 skipped. 273.0 MB/s (50942 bytes in 0.000s)
+bc/none_empty.png: 1 file pushed, 0 skipped. 112.9 MB/s (10411 bytes in 0.000s)
+::notice title=smoke::any0.png none / 4791038235095 | any1.png none / 4791038235095 | any2.png none / 4791038235095 | any3.png none / 4791038235095 | any4.png 4791038235095 / 4791038235095 | any5.png none / 4791038235095 | blur.png 4791038235095 / none | diag.png 4791038235095 / 4791038235095 | far.png none / 4791038235095 | low.png 4791038235095 / none | side.png 4791038235095 / none | straight.png 4791038235095 / 4791038235095 | tilt.png none / 4791038235095 | upside.png none / 4791038235095 | ean8.png none / 96385074 | empty.png none / none
+::notice title=smoke::ok: قراءة كل الصور الصعبة 
+::notice title=smoke::ok: فتح بدون نت بعد الإغلاق
+::notice title=smoke::ok: الكمية محفوظة
+::notice title=smoke::ok: بدون انهيار
