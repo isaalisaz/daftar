@@ -45,7 +45,11 @@ public class ScanActivity extends ComponentActivity {
     private BarcodeScanner scanner;
     private boolean done, torch, asked;
     private String maybe = "";
-    private int frames;
+    private int frames, turn;
+    private String tiltMaybe = "";
+    private final Tilted tilted = new Tilted();
+    private byte[] luma = new byte[0];
+    private final Executor safe = r -> { try { worker.execute(r); } catch (RejectedExecutionException ignored) { } };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -109,8 +113,23 @@ public class ScanActivity extends ComponentActivity {
         boolean side = r % 180 != 0;
         int w = side ? im.getHeight() : im.getWidth(), h = side ? im.getWidth() : im.getHeight();
         if (frames++ == 0) Log.i(TAG, "frames " + w + "x" + h);
-        scanner.process(InputImage.fromMediaImage(im.getImage(), r)).addOnSuccessListener(l -> take(pick(l, w, h)))
-                .addOnFailureListener(e -> Log.w(TAG, "read", e)).addOnCompleteListener(t -> im.close());
+        scanner.process(InputImage.fromMediaImage(im.getImage(), r)).addOnCompleteListener(safe, t -> {
+            try {
+                Barcode b = !done && t.isSuccessful() ? pick(t.getResult(), w, h) : null;
+                if (b != null) { ui.post(() -> take(b)); return; }
+                if (!done) tilt(im, r);
+            } catch (RuntimeException e) { Log.w(TAG, "read", e); } finally { im.close(); }
+        });
+    }
+    /** كل صورة منجرّب زاوية. إذا قرأ شي، منثبت عليها لصورة ثانية حتى نتأكد من الرقم. */
+    private void tilt(ImageProxy im, int r) {
+        ImageProxy.PlaneProxy p = im.getPlanes()[0]; java.nio.ByteBuffer b = p.getBuffer(); b.rewind();
+        if (luma.length < b.remaining()) luma = new byte[b.remaining()];
+        b.get(luma, 0, b.remaining());
+        String c = tilted.read(luma, p.getRowStride(), im.getWidth(), im.getHeight(), r, Tilted.ANGLES[turn]);
+        if (c == null || c.trim().isEmpty()) { turn = (turn + 1) % Tilted.ANGLES.length; return; }
+        String v = c.trim();
+        if (v.equals(tiltMaybe)) { tiltMaybe = ""; ui.post(() -> accept(v)); } else tiltMaybe = v;
     }
 
     /** إذا في أكتر من باركود بالصورة، منختار الأقرب للنص. */
@@ -131,6 +150,10 @@ public class ScanActivity extends ComponentActivity {
         // أرقام المنتجات فيها خانة تحقق. غيرها بدو قراءتين متل بعض
         boolean sure = f == Barcode.FORMAT_EAN_13 || f == Barcode.FORMAT_EAN_8 || f == Barcode.FORMAT_UPC_A || f == Barcode.FORMAT_QR_CODE || f == Barcode.FORMAT_DATA_MATRIX || f == Barcode.FORMAT_CODE_128;
         if (!sure && !c.equals(maybe)) { maybe = c; return; }
+        accept(c);
+    }
+    private void accept(String c) {
+        if (done) return;
         long now = SystemClock.elapsedRealtime();
         if (c.equals(last) && now - lastSeen < 2500) { lastSeen = now; hint.setText("انقرأ هالغرض. قرّب الغرض يلي بعده"); return; }
         last = c; lastSeen = now;
@@ -147,9 +170,12 @@ public class ScanActivity extends ComponentActivity {
         done = false; Bitmap m = BitmapFactory.decodeFile(path);
         if (m == null) { Log.i(TAG, "test file missing"); finish(); return; }
         BarcodeScanner s = scanner(false);
-        s.process(InputImage.fromBitmap(m, 0)).addOnCompleteListener(t -> {
+        s.process(InputImage.fromBitmap(m, 0)).addOnCompleteListener(safe, t -> {
             Barcode b = t.isSuccessful() ? pick(t.getResult(), m.getWidth(), m.getHeight()) : null;
-            Log.i(TAG, "test " + new java.io.File(path).getName() + " " + (b == null ? "none" : b.getRawValue())); s.close(); done = true; finish();
+            int w = m.getWidth(), h = m.getHeight(); int[] px = new int[w * h]; m.getPixels(px, 0, w, 0, 0, w, h); byte[] y = new byte[w * h];
+            for (int i = 0; i < px.length; i++) y[i] = (byte) ((Color.red(px[i]) * 77 + Color.green(px[i]) * 150 + Color.blue(px[i]) * 29) >> 8);
+            String z = null; for (double a : Tilted.ANGLES) if ((z = tilted.read(y, w, w, h, 0, a)) != null) break;
+            Log.i(TAG, "test " + new java.io.File(path).getName() + " " + (b == null ? "none" : b.getRawValue()) + " " + (z == null ? "none" : z)); s.close(); done = true; finish();
         });
     }
 

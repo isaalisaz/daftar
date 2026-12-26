@@ -16,3 +16,5 @@ scene('straight', T); scene('upside', T, 187); scene('tilt', T, -12, at=(.55, .6
 scene('low', T, 186, at=(.4, .8), dim=.35); scene('blur', T, 5, blur=2.2); scene('far', T, 8, w=260)
 
 scene('ean8', '96385074', 170, kind='ean8', w=330)
+for i, a in enumerate((172, 193, -22, 25, 60, 205)): scene(f'any{i}', T, a, w=360 + 40 * i, at=(.45 + .02 * i, .42 + .03 * i))
+Image.new('RGB', (1080, 1920), (90, 60, 40)).save('bc/none_empty.png')
