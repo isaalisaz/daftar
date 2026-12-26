@@ -416,7 +416,7 @@ function sell(paid, party, disc, bank) {
   cart = { lines: [], disc: 0, party: '' }; find = ''; drafts(); draw(); open('inv', o.id);
 }
 async function save(name, data) {
-  if (Plat.native) return Plat.native.save(name, data instanceof Blob ? data : new Blob([data])).then(() => toast('انحفظ بمجلد التنزيلات'), () => toast('ما انحفظ الملف'));
+  if (Plat.native) return Plat.native.save(name, data instanceof Blob ? data : new Blob([data])).then(() => toast('انحفظ بمجلد التنزيلات'), () => { toast('ما انحفظ الملف'); return false; });
   if (IOS) { const f = new File([data], name, { type: data.type || 'application/json' }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } } }
   if (!H) { const u = URL.createObjectURL(new Blob([data])), a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return toast('نزل الملف'); }
   let d; try { d = await window.claude?.use?.('downloads'); } catch { }
