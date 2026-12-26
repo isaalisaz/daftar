@@ -24,8 +24,8 @@ const cl = sh('logcat -d -s DaftarScan'); must(/frames \d+x\d+/.test(cl), 'ال�
 import('node:fs').then(f => f.writeFileSync('scan.png', execSync('adb exec-out screencap -p', { maxBuffer: 3e7 }))); await nap(2500); sh('shell input keyevent 4'); await nap(1500); must(await js('window.sc') === '[]', 'الرجوع بدون مسح');
 // صور باركود صعبة: مايلة، مقلوبة، باهتة، مغبّشة، بعيدة عن النص
 sh('root'); await nap(4000);
-const F = '/sdcard/Android/data/' + P + '/files'; sh('shell mkdir -p ' + F); let bad = [];
-for (const f of (await import('node:fs')).readdirSync('bc')) { sh(`push bc/${f} ${F}/${f}`); sh('logcat -c'); sh(`shell am start -n ${P}/io.github.isaalisaz.daftar.ScanActivity --es test ${F}/${f}`); await nap(3000); const r = sh('logcat -d -s DaftarScan').match(/test \S+ (\S+)/)?.[1], want = f.split('_')[0]; say(f + ' ' + r); if (r !== want) bad.push(f + '=' + r); }
+const F = '/data/data/' + P + '/files'; let bad = [];
+for (const f of (await import('node:fs')).readdirSync('bc')) { sh(`push bc/${f} /data/local/tmp/${f}`); sh(`shell "chmod 644 /data/local/tmp/${f}; run-as ${P} mkdir -p files; run-as ${P} cp /data/local/tmp/${f} files/${f}"`); sh('logcat -c'); sh(`shell am start -n ${P}/io.github.isaalisaz.daftar.ScanActivity --es test ${F}/${f}`); await nap(3000); const lg = sh('logcat -d -s DaftarScan ActivityTaskManager:W ActivityManager:W'), r = lg.match(/test \S+ (\S+)/)?.[1] || lg.trim().split('\n').pop().slice(-160), want = f.split('_')[0]; say(f + ' ' + r); if (r !== want) bad.push(f + '=' + r); }
 must(!bad.length, 'قراءة كل الصور الصعبة ' + bad.join(' ')); js = await connect();
 sh('shell svc wifi disable'); sh('shell svc data disable'); sh('shell am force-stop ' + P); await nap(1500);
 js = await connect();

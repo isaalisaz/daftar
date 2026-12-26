@@ -34,6 +34,9 @@ jobs:
           adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null; pip install -q python-barcode pillow numpy; python3 android/barcodes.py
           node android/smoke.mjs 2>&1 | tee smoke.log || true
           test "${PIPESTATUS[0]}" = 0 || { tail -5 smoke.log | while read -r l; do echo "::error title=smoke::$l"; done; adb logcat -d -s AndroidRuntime:E chromium:E | tail -8 | while read -r l; do echo "::error title=logcat::$l"; done; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: scan, path: scan.png, if-no-files-found: ignore }
   release:
     needs: test
     if: github.ref == 'refs/heads/main'

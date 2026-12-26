@@ -145,7 +145,7 @@ public class ScanActivity extends ComponentActivity {
     /** للفحص الآلي فقط: يقرأ صورة بدل الكاميرا. ما بيشتغل بنسخة الزباين. */
     private void selfTest(String path) {
         done = false; Bitmap m = BitmapFactory.decodeFile(path);
-        if (m == null) { Log.i(TAG, "test nofile"); finish(); return; }
+        if (m == null) { Log.i(TAG, "test file missing"); finish(); return; }
         BarcodeScanner s = scanner(false);
         s.process(InputImage.fromBitmap(m, 0)).addOnCompleteListener(t -> {
             Barcode b = t.isSuccessful() ? pick(t.getResult(), m.getWidth(), m.getHeight()) : null;
