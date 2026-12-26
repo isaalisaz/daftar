@@ -1,7 +1,7 @@
 {
 const D = window.Daftar, $ = s => document.querySelector(s), m = $('#m'), dlg = $('#dlg');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const H = Plat.hosted, uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const H = Plat.hosted, IOS = !H && !Plat.native && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)), APP = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem('daftar.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('daftar.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 const CATS = ['المعلبات والمواد المحفوظة', 'أغذية الأطفال', 'العصائر', 'المشروبات الباردة', 'المشروبات الساخنة', 'الزيوت والدهون', 'الشاي والقهوة', 'السكر', 'الأرز والحبوب', 'الطحين والمواد التموينية', 'الخبز والمخبوزات', 'الألبان والأجبان', 'اللحوم والمواد المبردة', 'المجمدات', 'الحلويات والسكاكر', 'البسكويت والوجبات الخفيفة', 'مواد التنظيف', 'العناية الشخصية', 'الورقيات والمناديل', 'مستلزمات المنزل', 'منتجات أخرى'];
 const EXPS = ['إيجار', 'كهرباء', 'ماء', 'أجور العمال', 'نقل', 'شحن', 'صيانة', 'اتصالات وإنترنت', 'أكياس وتغليف', 'مصاريف إدارية', 'مصاريف أخرى'];
@@ -131,7 +131,8 @@ const empty = t => `<div><span class="g soft">${t}</span></div>`;
 const back = t => `<div class="row" style="margin-bottom:12px"><button class="b" data-a="go" data-x="${['count', 'order'].includes(view) ? 'stock' : view === 'buy' ? 'home' : 'more'}">رجوع</button><h2 class="g">${t}</h2></div>`;
 const pic = p => /^data:image\/jpeg;base64,[\w+/=]+$/.test(p.img || '') ? `<img src="${p.img}" alt="" loading="lazy">` : '';
 const hits = f => { f = f.trim().toLowerCase(); const w = f.split(/\s+/); return prods().filter(p => !f || (p.codes || []).includes(f) || w.every(x => (p.name + ' ' + (p.cat || '')).toLowerCase().includes(x))); };
-const byCode = c => { c = c.trim(); for (const p of prods()) { if (c && p.packCode === c && p.pack) return [p, 'p']; if (c && (p.codes || []).includes(c)) return [p, 'b']; } return null; };
+const same = (a, b) => { const f = z => /^0\d{12}$/.test(z) ? z.slice(1) : z; return !!a && f(a) === f(b); };
+const byCode = c => { c = c.trim(); for (const p of prods()) { if (c && same(p.packCode, c) && p.pack) return [p, 'p']; if (c && (p.codes || []).some(z => same(z, c))) return [p, 'b']; } return null; };
 const price = (p, u) => u === 'p' ? p.packPrice || Math.round(p.price * p.pack) : p.price;
 
 /* ---------- الشاشات ---------- */
@@ -303,7 +304,8 @@ function draw() {
   nav.innerHTML = [['home', 'الرئيسية'], ['sell', 'البيع'], ['stock', 'البضاعة'], ['debts', 'الديون'], ['more', 'المزيد']].map(([k, t]) => `<button data-a="go" data-x="${k}"${k === main ? ' aria-current="page"' : ''}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>${t}</button>`).join('');
   m.innerHTML = V[view](); drawHits(); if (view === 'safe' && !H && Plat.drive.cid()) Plat.drive.loadGis().catch(() => { }); if (view === 'sell' && matchMedia('(pointer:fine)').matches && !dlg.open) $('#find').focus({ preventScroll: true });
 }
-const hello = () => `<div class="hello"><div class="cover"><div class="row"><strong class="g">دَفْتَر | DAFTAR</strong><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8 7h8M8.5 12h.01M12 12h.01M15.5 12v5M8.5 16.500h.01M12 16.500h.01"/></svg></div><p>إدارة متجرك أصبحت أسهل</p><small>المخزون · المبيعات · المشتريات · الحسابات · الأرباح</small></div>${fld('hname', 'اسم المحل')}${fld('hcash', 'قديش بالصندوق هلق؟ (بالليرة الجديدة)', '', NUM)}${fld('hpin', 'اختار رمز من 4 أرقام لصاحب المحل', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"')}
+const install = () => `<div class="hello"><div class="cover"><strong>دَفْتَر | DAFTAR</strong><p>إدارة متجرك أصبحت أسهل</p></div><h2>ركّبه على الآيفون أول</h2><div class="led" style="margin:12px 0">${li('1. افتح هالصفحة بـ Safari', 'إذا فاتح من واتساب أو تطبيق ثاني، انسخ الرابط والصقه بـ Safari', '')}${li('2. اضغط زر المشاركة', 'مربع فيه سهم لفوق', '')}${li('3. اختار «إضافة إلى الشاشة الرئيسية»', 'إذا ظهر خيار «فتح كتطبيق ويب» خليه شغّال', '')}${li('4. افتح دفتر من الأيقونة الخضرا', 'وسكّر Safari', '')}</div><p class="note">ابدأ من الأيقونة مو من هون: بيانات Safari ما بتنتقل للتطبيق.</p><div class="sp"></div>${btn('demo', 'بس بدي أتفرّج', 'w')}</div>`;
+const hello = () => IOS && !APP ? install() : `<div class="hello"><div class="cover"><div class="row"><strong class="g">دَفْتَر | DAFTAR</strong><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8 7h8M8.5 12h.01M12 12h.01M15.5 12v5M8.5 16.500h.01M12 16.500h.01"/></svg></div><p>إدارة متجرك أصبحت أسهل</p><small>المخزون · المبيعات · المشتريات · الحسابات · الأرباح</small></div>${fld('hname', 'اسم المحل')}${fld('hcash', 'قديش بالصندوق هلق؟ (بالليرة الجديدة)', '', NUM)}${fld('hpin', 'اختار رمز من 4 أرقام لصاحب المحل', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"')}
   <div class="note">${H ? 'هاي نسخة التجربة: بياناتها بتنحفظ بحساب Claude تبعك.' : LEGAL.short.join('<br>')}</div><label class="ok"><input type="checkbox" id="hok"><span>قرأت وموافق على سياسة الخصوصية وشروط الاستخدام</span></label><div class="row wrap">${btn('legal', 'سياسة الخصوصية', '', 'privacy')}${btn('legal', 'الشروط', '', 'terms')}</div>
   <div class="sp"></div>${btn('start', 'افتح الدفتر', 'p w')}<div class="row wrap" style="margin-top:10px">${btn('demo', 'جرّبه أول')}${H ? '' : btn('join', 'عندي نسخة قديمة')}</div></div>`;
 const drawCart = () => { drafts(); const c = $('#cart'); if (c) c.innerHTML = V.cart(); };
@@ -356,7 +358,7 @@ const sheets = {
   bret(id) { const b = S.buys[id]; return ['إرجاع للمورد', `${b.lines.map((l, i) => fld('bq' + i, `${esc(S.products[l.pid]?.name)} — فيك ترجّع ${Q(l.q - l.rq)}`, '0', NUM)).join('')}${sel('bvia', 'المبلغ', b.party ? [['debt', 'ينقص من ديننا إله'], ['cash', 'رجّعه كاش']] : [['cash', 'رجّعه كاش']], b.party ? 'debt' : 'cash')}<div class="sp"></div>${btn('saveBret', 'تسجيل الإرجاع', 'p w', id)}`]; },
   worker(id) { const w = S.workers[id] || {}; return [w.id ? w.name : 'عامل جديد', `${fld('wkn', 'اسم العامل', w.name)}${fld('wkp', w.id ? 'رمز جديد (اتركه فاضي ليضل نفسه)' : 'رمز من 4 أرقام', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"')}<h3 class="sec">شو مسموح إله غير البيع؟</h3>${PERMS.map(([k, t]) => `<label class="ok"><input type="checkbox" id="pm-${k}"${w.perms?.[k] ? ' checked' : ''}><span>${t}</span></label>`).join('')}${fld('wkm', 'أعلى خصم % (إذا مسموح)', w.max ?? 5, NUM)}<div class="sp"></div>${btn('saveWorker', 'حفظ', 'p w', id)}${w.id ? `<div style="height:10px"></div>${btn('offWorker', 'إيقاف العامل', 'd w', id)}` : ''}`]; },
   paste() { return ['إدخال أصناف كتير', `<p class="soft">انسخ الجدول من Excel والصقه هون. كل صنف بسطر، والأعمدة بالترتيب: الاسم، سعر البيع، التكلفة، الكمية، الباركود.</p><label class="f" for="ptxt">الأصناف<textarea id="ptxt" rows="7" placeholder="سكر&#9;75&#9;63&#9;50"></textarea></label><div class="sp"></div>${btn('savePaste', 'إضافة الأصناف', 'p w')}`]; },
-  scan(x) { if (Plat.native) return ['مسح باركود', `<p class="soft">الكاميرا بتفتح لحالها. إذا سكّرتها، اكتب الرقم أو امسح بقارئ خارجي.</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${btn('rescan', 'افتح الكاميرا', 'p', x)}${btn('useCode', 'بحث', '', x)}</div>`]; const cam = !H && 'BarcodeDetector' in window; return ['مسح باركود', `${cam ? '<video id="cam" playsinline muted></video>' : ''}<p class="soft">${cam ? 'وجّه الكاميرا على الباركود.' : H ? 'صوّر الباركود من قريب، أو اكتب الرقم.' : 'امسح بقارئ الباركود أو اكتب الرقم.'}</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${H ? btn('shot', 'صوّر الباركود', 'p') : ''}${btn('useCode', 'بحث', '', x)}</div><p class="note" id="scanmsg" hidden></p>`]; },
+  scan(x) { if (Plat.native) return ['مسح باركود', `<p class="soft">الكاميرا بتفتح لحالها. إذا سكّرتها، اكتب الرقم أو امسح بقارئ خارجي.</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${btn('rescan', 'افتح الكاميرا', 'p', x)}${btn('useCode', 'بحث', '', x)}</div>`]; const cam = !H && !!navigator.mediaDevices?.getUserMedia; return ['مسح باركود', `${cam ? '<video id="cam" playsinline muted></video>' : ''}<p class="soft">${cam ? 'وجّه الكاميرا على الباركود.' : H ? 'صوّر الباركود من قريب، أو اكتب الرقم.' : 'امسح بقارئ الباركود أو اكتب الرقم.'}</p>${fld('code', 'رقم الباركود', '', 'inputmode="numeric" autocomplete="off" dir="ltr"')}<div class="row wrap" style="margin-top:14px">${H ? btn('shot', 'صوّر الباركود', 'p') : ''}${btn('useCode', 'بحث', '', x)}</div><p class="note" id="scanmsg" hidden></p>`]; },
   role() { const w = Object.values(S.workers).filter(x => !x.off); return ['مين عم يشتغل؟', `${w.length ? sel('who', 'الاسم', [['', 'صاحب المحل'], ...w.map(x => [x.id, x.name])], '') : ''}${fld('pin', 'الرمز', '', 'type="password" inputmode="numeric" maxlength="8" autocomplete="off"')}<div class="sp"></div>${btn('unlock', 'دخول', 'p w')}<p class="soft" style="margin-top:12px">نسيت الرمز؟ اكتب رمز الاسترجاع يلي حفظته أول مرة.</p>`]; },
   pinNew() { return ['رمز جديد', `${fld('np', '4 أرقام', '', 'type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"')}<div class="sp"></div>${btn('savePin', 'حفظ', 'p w')}`]; },
   rescue(x) { return ['اكتب هالرمز على ورقة', `<p>إذا نسيت رمزك، هاد بيفتحلك التطبيق. ما بيظهر مرة ثانية، وما حدا بيقدر يطلعه غيرك.</p><p class="code n">${esc(x)}</p>${btn('close', 'كتبته', 'p w')}`]; },
@@ -375,10 +377,16 @@ function open(n, x) {
 }
 let cam = null, camRun = 0;
 const stopCam = () => { camRun++; cam?.getTracks().forEach(t => t.stop()); cam = null; };
+/* قارئ المتصفح إذا موجود، وإلا القارئ يلي جوّا دفتر */
+async function reader(v) {
+  try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13')) { const d = new BarcodeDetector(); return async () => (await d.detect(v).catch(() => []))[0]?.rawValue || ''; } } catch { }
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+  return async () => { if (!v.videoWidth) return ''; const k = Math.min(1, 1100 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); g.drawImage(v, 0, 0, c.width, c.height); return Barcode.decode(g.getImageData(0, 0, c.width, c.height)); };
+}
 async function camera(x) {
   stopCam(); if (Plat.native) { const run = camRun; for (;;) { let c = ''; try { c = await Plat.native.scan(); } catch { } if (!c || run !== camRun) return; found(c, x, true); if (x !== 'sell' || sheet?.[0] !== 'scan') return; } } const v = $('#cam'); if (!v) return; const run = camRun; let last = '', at = 0;
-  try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); if (run !== camRun) return st.getTracks().forEach(t => t.stop()); cam = st; v.srcObject = st; await v.play(); const det = new BarcodeDetector();
-    while (run === camRun && v.isConnected) { const c = (await det.detect(v).catch(() => []))[0]?.rawValue; if (c && (c !== last || Date.now() - at > 2000)) { last = c; at = Date.now(); navigator.vibrate?.(60); found(c, x, true); } await new Promise(r => setTimeout(r, 150)); }
+  try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } }); if (run !== camRun) return st.getTracks().forEach(t => t.stop()); cam = st; v.srcObject = st; await v.play(); const see = await reader(v);
+    while (run === camRun && v.isConnected) { const c = await see(); if (c && (c !== last || Date.now() - at > 2000)) { last = c; at = Date.now(); navigator.vibrate?.(60); found(c, x, true); } await new Promise(r => setTimeout(r, 150)); }
   } catch { if (run === camRun) { v.remove(); toast('الكاميرا مو متاحة. اكتب الرقم'); } }
 }
 const close = () => { sheet = null; if (dlg.open) dlg.close(); };
@@ -409,6 +417,7 @@ function sell(paid, party, disc, bank) {
 }
 async function save(name, data) {
   if (Plat.native) return Plat.native.save(name, data instanceof Blob ? data : new Blob([data])).then(() => toast('انحفظ بمجلد التنزيلات'), () => toast('ما انحفظ الملف'));
+  if (IOS) { const f = new File([data], name, { type: data.type || 'application/json' }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } } }
   if (!H) { const u = URL.createObjectURL(new Blob([data])), a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return toast('نزل الملف'); }
   let d; try { d = await window.claude?.use?.('downloads'); } catch { }
   if (!d) return data instanceof Blob ? toast('التنزيل مو متاح هون') : copy(data).then(() => toast('التنزيل مو متاح هون، فنسخنا المحتوى'));
@@ -526,7 +535,7 @@ const A = {
     LS.set('tries', { n: 0, at: 0 }); role = { who: 'owner', name: '' }; LS.set('role', role); close(); A.go('home'); if (res) open('pinNew');
   },
   rescan(x) { camera(x); }, shot() { $('#shot').click(); }, useCode(x) { found(val('code'), x); },
-  backup() { save('daftar-' + iso(Date.now()) + '.json', JSON.stringify({ app: 'daftar', v: 2, sid: S.cfg.sid, name: S.cfg.name, ops: [...map.values()] })); if (!demo) { fileAt = Date.now(); LS.set('fileAt', fileAt); }  }, restore() { $('#restore').click(); },
+  backup() { save('daftar-' + iso(Date.now()) + '.json', JSON.stringify({ app: 'daftar', v: 2, sid: S.cfg.sid, name: S.cfg.name, ops: [...map.values()] })).then(ok => { if (demo || ok === false) return; fileAt = Date.now(); LS.set('fileAt', fileAt); draw(); });  }, restore() { $('#restore').click(); },
   xlsx() {
     const [a, b] = range(), k = v => Math.round(v) / K(), r = D.profit(S, a, b), [m0] = itemSales(a, b), name = i => S.products[i]?.name || '', sales = Object.values(S.sales).filter(s => s.t >= a && s.t < b).sort((x, y) => x.t - y.t), T = t => S.cfg.name + ' — ' + t, c = cur();
     const f = Docs.xlsx([
